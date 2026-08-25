@@ -1,0 +1,8 @@
+{
+    "compilerOptions": {
+        "rootDir": "./src",
+        "tsBuildInfoFile": "./dist/tsconfig.build.tsbuildinfo"
+    },
+    "extends": "./tsconfig.json",
+    "include": [ "./src/" ]
+}

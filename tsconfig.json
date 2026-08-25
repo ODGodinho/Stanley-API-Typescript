@@ -1,0 +1,47 @@
+{
+    "compilerOptions": {
+        "outDir": "./dist",
+        "paths": {
+            "#app/*": [ "./src/app/*" ],
+            "#configs": [ "./src/Configs" ],
+            "#configs/*": [ "./src/Configs/*" ],
+            "#enums": [ "./src/app/Enums" ],
+            "#enums/*": [ "./src/app/Enums/*" ],
+            "#exceptions": [ "./src/Exceptions" ],
+            "#exceptions/*": [ "./src/Exceptions/*" ],
+            "#factory": [ "./src/app/Factory" ],
+            "#factory/*": [ "./src/app/Factory/*" ],
+            "#interfaces": [ "./src/Interfaces" ],
+            "#interfaces/*": [ "./src/Interfaces/*" ],
+            "#kernel": [ "./src/Kernel" ],
+            "#kernel/*": [ "./src/Kernel/*" ],
+            "#listeners": [ "./src/app/Listeners" ],
+            "#listeners/*": [ "./src/app/Listeners/*" ],
+            "#providers": [ "./src/app/Providers" ],
+            "#providers/*": [ "./src/app/Providers/*" ],
+            "#services": [ "./src/app/Services" ],
+            "#services/*": [ "./src/app/Services/*" ],
+            "#types": [ "./@types" ],
+            "#validators": [ "./src/Validators" ],
+            "#validators/*": [ "./src/Validators/*" ]
+        },
+        "rootDir": ".",
+        "tsBuildInfoFile": "./dist/tsconfig.check.tsbuildinfo",
+        "typeRoots": [
+            "./@types",
+            "node_modules/@types",
+            "./node_modules"
+        ],
+        "types": [
+            "node",
+            "bun-types",
+            "vitest/globals"
+        ]
+    },
+    "exclude": [
+        "node_modules/",
+        "dist/"
+    ],
+    "extends": "./node_modules/@odg/tsconfig/tsconfig.node.json",
+    "include": [ "." ]
+}
