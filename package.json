@@ -92,7 +92,7 @@
         "@odg/eslint-config": "^3.17.0",
         "@odg/tsconfig": "1.9.0",
         "@types/node": ">=26.3.0",
-        "@vitest/coverage-istanbul": "^4.1.11",
+        "@vitest/coverage-istanbul": "^5.0.1",
         "bun-types": "^1.4.0",
         "concurrently": "^10.0.5",
         "husky": "^9.1.7",
