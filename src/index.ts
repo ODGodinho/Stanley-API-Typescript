@@ -3,34 +3,20 @@ import "reflect-metadata";
 import { Container } from "#app/Container.js";
 import { ContainerName } from "#enums";
 
-const project = new Container();
-
-let exitCode = 0;
+const container = new Container();
 
 try {
-    await project.setUp();
-
-    const kernel = await project.getAsync(ContainerName.Kernel);
-
-    await kernel.boot();
-
-    const service = await project.getAsync(ContainerName.ExampleService);
-
-    await service.execute();
+    await container.setUp();
+    await container.get(ContainerName.Kernel).boot();
 } catch (exception) {
-    exitCode = 1;
+    const logger = container.getOptional(ContainerName.Logger);
 
-    const loggerName = project.isBound(ContainerName.Logger) ? ContainerName.Logger : ContainerName.ConsoleLogger;
-    const logger = project.getOptional(loggerName);
-
-    await logger?.error(exception);
-
-    if (!logger) {
-        // eslint-disable-next-line no-console -- Disabled only for critical errors
+    if (logger && logger.getHandlers().length > 0) {
+        await logger.emergency(exception);
+    } else {
+        // eslint-disable-next-line no-console -- last-resort output: no logger, or one with no handler yet
         console.error(exception);
     }
-} finally {
-    await project.getOptional(ContainerName.Kernel)?.shutdown();
-}
 
-process.exit(exitCode);
+    process.exit(1);
+}

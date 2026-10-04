@@ -1,18 +1,24 @@
 export enum ContainerName {
     "Logger" = "logger",
-    "Requester" = "requester",
+    "ConsoleLogger" = "console.logger",
+    "JSONLoggerPlugin" = "json.logger.plugin",
     "ProcessKernel" = "process.kernel",
     "Kernel" = "kernel",
     "Container" = "container",
     "Config" = "config",
-    "ConsoleLogger" = "console.logger",
-    "JSONLoggerPlugin" = "json.logger.plugin",
+    "Database" = "database",
+    "DatabasePool" = "database.pool",
 
-    // Events
-    "EventBus" = "event.bus",
-    "EventServiceProvider" = "event.service.provider",
-    "ExampleEventListener" = "example.event.listener",
+    // HTTP
+    "HttpServer" = "http.server",
+
+    // Database
+    "DatabaseSeeder" = "database.seeder",
 
     // Services
-    "ExampleService" = "example.service",
+    "HealthService" = "health.service",
+
+    // Request: bound only in the RequestContainer each request lives inside
+    "Request" = "request",
+    "RequestId" = "request.id",
 }

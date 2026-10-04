@@ -3,20 +3,38 @@ name: Ci Job
 on:
   push:
     branches: [ main, master ]
-  pull_request:
 
 jobs:
   review-and-test:
     name: lint / tests
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:19beta2-alpine
+        env:
+          POSTGRES_USER: stanley
+          POSTGRES_PASSWORD: stanley
+          POSTGRES_DB: stanley
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U stanley -d stanley"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DB_HOST: localhost
+      DB_PORT: 5433
+      DB_USER: stanley
+      DB_PASSWORD: stanley
+      DB_NAME: stanley
+      DB_SSL_ENABLED: "false"
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           persist-credentials: false
       - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
       - name: Bun Install
         run: bun install --frozen-lockfile
       - if: ${{ github.event_name == 'pull_request' }}
@@ -31,6 +49,8 @@ jobs:
         run: bun run tsc:check
       - name: Build Code
         run: bun run build
+      - name: Migrate
+        run: bun run db:migrate
       - name: Run Tests
         run: "bun run test:ci"
       - name: Upload coverage to Codecov
@@ -41,12 +61,3 @@ jobs:
           name: codecov-umbrella
           fail_ci_if_error: true
           verbose: true
-      - if: ${{ github.event_name == 'push' && vars.IS_PACKAGE == 'true' }}
-        name: Install semantic release
-        run: bun add -g semantic-release
-      - if: ${{ github.event_name == 'push' && vars.IS_PACKAGE == 'true' }}
-        name: Run semantic-release
-        env:
-          GITHUB_TOKEN: ${{ secrets.GH_TOKEN }}
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: semantic-release

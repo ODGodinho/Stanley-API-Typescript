@@ -1,0 +1,55 @@
+x-http-port: &http-port 3333
+
+x-app-volumes: &app-volumes
+  - .:/app
+  - node_modules:/app/node_modules
+
+services:
+
+  postgres:
+    image: postgres:19beta2-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER:-stanley}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-stanley}
+      POSTGRES_DB: ${DB_NAME:-stanley}
+    ports:
+      - "${DB_PORT:-5433}:5432"
+    volumes:
+      - stanley_api_pgdata:/var/lib/postgresql
+    healthcheck:
+      test: [ CMD-SHELL, "pg_isready -U ${DB_USER:-stanley} -d ${DB_NAME:-stanley}" ]
+      interval: 30s
+      timeout: 2s
+      retries: 30
+
+  api:
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+      target: dev
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    # Only what differs inside the compose network; `HTTP_PORT` stays pinned to the published container port.
+    environment:
+      HTTP_PORT: *http-port
+      DB_HOST: postgres
+      DB_PORT: 5432
+    volumes: *app-volumes
+    ports:
+      - "${HTTP_PORT:-3333}:3333"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: [ CMD-SHELL, "bun -e \"const r = await fetch('http://localhost:3333/api/health'); if (!r.ok) process.exit(1)\"" ]
+      interval: 30s
+      timeout: 3s
+      retries: 20
+      start_period: 15s
+
+volumes:
+  stanley_api_pgdata:
+  node_modules:

@@ -6,151 +6,124 @@
         />
     </a>
     <br />
-    Stanley The Template For Typescript By Dragons Gamers
+    Stanley API — Template ODG para APIs TypeScript
     <br />
 </h1>
 
-<h4 align="center">Template Stanley for Typescript projects and packages 📦!</h4>
+<h4 align="center">Kernel / Container / @odg/http / oRPC / Drizzle 📦!</h4>
 
 <p align="center">
 
-[![codecov](https://codecov.io/gh/ODGodinho/Stanley-TheTemplate-Typescript/branch/main/graph/badge.svg?token=HNBNLLPZ3J)](https://codecov.io/gh/ODGodinho/Stanley-TheTemplate-Typescript)
-[![Stargazers](https://img.shields.io/github/stars/ODGodinho/Stanley-TheTemplate-Typescript?color=F430A4)](https://github.com/ODGodinho/Stanley-TheTemplate-Typescript/stargazers)
+[![codecov](https://codecov.io/gh/ODGodinho/Stanley-API-Typescript/branch/main/graph/badge.svg)](https://codecov.io/gh/ODGodinho/Stanley-API-Typescript)
+[![Stargazers](https://img.shields.io/github/stars/ODGodinho/Stanley-API-Typescript?color=F430A4)](https://github.com/ODGodinho/Stanley-API-Typescript/stargazers)
 [![Made by ODGodinho](https://img.shields.io/badge/made%20by-ODGodinho-%2304A361)](https://www.linkedin.com/in/victor-alves-odgodinho/)
-[![Forks](https://img.shields.io/github/forks/ODGodinho/Stanley-TheTemplate-Typescript?color=CD4D34)](https://github.com/ODGodinho/Stanley-TheTemplate-Typescript/network/members)
-![Repository size](https://img.shields.io/github/repo-size/ODGodinho/Stanley-TheTemplate-Typescript)
-[![GitHub last commit](https://img.shields.io/github/last-commit/ODGodinho/Stanley-TheTemplate-Typescript)](https://github.com/ODGodinho/Stanley-TheTemplate-Typescript/commits/main)
 [![License](https://img.shields.io/badge/license-MIT-brightgreen)](https://opensource.org/licenses/MIT)
-[![StyleCI](https://github.styleci.io/repos/562306382/shield?branch=main)](https://github.styleci.io/repos/562306382?branch=main)
 
 </p>
 
 # Table of Contents
 
-- [🎇 Benefits](#-benefits)
-- [📗 Libraries](#-libraries)
+- [🎇 What you get](#-what-you-get)
 - [📁 Dependencies](#-dependencies)
 - [⏩ Get Started](#-get-started)
-  - [🔘 Use Template](#-use-template)
-  - [🔑 Configure Github Secrets](#-configure-github-secrets)
-    - [🙈 Create Github Token](#-create-github-token)
-    - [🍀 Code Coverage](#-code-coverage)
-    - [📦 Create NPM Token](#-create-npm-token)
-    - [🔐 Create project Environment](#-create-project-environment)
-  - [💻 Prepare to develop](#-prepare-to-develop)
-  - [📍 Start Project](#-start-project)
-  - [📨 Build and Run](#-build-and-run)
-  - [🧪 Test Code](#-test-code)
+- [📍 HTTP surfaces](#-http-surfaces)
+- [🔐 Auth](#-auth)
+- [🧪 Test](#-test)
 
 ---
 
-## 🎇 Benefits
+## 🎇 What you get
 
-- 🚀 Speed start new project or package using typescript
-- 🚨 Over 800 rules for pattern, possible errors and errors in Linter
-- 🎇 Code quality guaranteed
-- 📢 AutoReview when opening a pull-request/merge
-    ![AutoReview Comment example](https://user-images.githubusercontent.com/3797062/97085944-87233a80-165b-11eb-94a8-0a47d5e24905.png)
-- 🧪 Automatic Test when opening pull-request/merge
-- 📈 Automatic Code Coverage when opening pull-request/merge
-    ![Code Coverage example](https://app.codecov.io/static/media/codecov-report.eeef5dba5ea18b5ed6a4.png)
-- 📦 Automatic Package and release generate on merge
-- 🪝 Run Lint/Test command pre-commit execute
+ODG architecture (three rings: ENTRY → APP → CORE) already wired as a **process that stays up**:
 
-## 📗 Libraries
+- The whole HTTP pipeline is [`@odg/http`](https://github.com/ODGodinho/ODGMono/tree/main/packages/http): correlation, error contract, CORS, access log, routing. This repo declares the *composition* — one options object in `src/app/Container.ts` — not the plumbing
+- Dual contract: `/rpc` (oRPC native) and `/api` (REST/OpenAPI)
+- Drizzle + Postgres (schema in `src/database/schema`, empty on a fresh copy)
+- `GET /api/health` (readiness: database probe with a 1 s timeout, 503 when degraded) and `GET /api/health/live` (liveness, no I/O)
+- Graceful shutdown: `stop()` bounded by `HTTP_SHUTDOWN_TIMEOUT` (aborted and logged if it fails or times out), then the pool ends
+- Pool limits from `DB_MAX_CONNECTIONS`, `DB_CONNECT_TIMEOUT`, `DB_STATEMENT_TIMEOUT`
+- **No auth.** Authentication is a product decision; the template ships the socket, not the SDK — see [Auth](#-auth)
 
-- [Node.js 26](https://nodejs.org/?n=dragonsgamers)
-- [Typescript](https://www.typescriptlang.org/?n=dragonsgamers)
-- [Eslint](https://eslint.org/?n=dragonsgamers)
-- [ODG-Linter-JS](https://github.com/ODGodinho/ODG-Linter-Js?n=dragonsgamers)
-- [EditorConfig](https://editorconfig.org/?n=dragonsgamers)
-- [ReviewDog](https://github.com/reviewdog/action-eslint)
+`src/Http/` is four files: the procedures, and the context they receive. A procedure can reach
+**Services only** — `Database` and `Config` are not in the context, and the compiler is what
+enforces it.
+
+Adding an endpoint is three files: a validator (schema + its inferred type), a Service (+ enum,
+`ContainerInterface`, barrel), and a route. Nothing in `Container.ts`.
+
+There is **no product business rule** in this repo. Seed identity, `APP_NAME` and CORS origin come from `.env`.
 
 ## 📁 Dependencies
 
-- [Bun](https://bun.com) 1.4 or later
-- [ODG TsConfig](https://github.com/ODGodinho/tsconfig) Last Version
+- [Bun](https://bun.com) 1.4.2 or later
+- Docker (optional, for Postgres 19beta2 + the API)
+- [ODG TsConfig](https://github.com/ODGodinho/tsconfig)
 
 ## ⏩ Get Started
 
----
+### Use this template
 
-### 🔘 Use Template
-
-Click in use this template button and clone your template project
-
-![Use Template](https://raw.githubusercontent.com/ODGodinho/Stanley-TheTemplate/main/public/images/UseTemplate.png)
-
-### 🔑 Configure Github Secrets
-
-#### 🙈 Create Github Token
-
-Before create new GITHUB_TOKEN in
-
-- <https://docs.github.com/en/enterprise-server@3.4/authentication/keeping-your-account-and-data-secure/creating-a-personal-access-token>
-
-#### 🍀 Code Coverage
-
-Add Code Coverage support in your project
-
-1. Install CodeCov in your account <https://github.com/apps/codecov>
-2. Enter In <https://app.codecov.io/gh/+> and search your repository
-3. Click `setup repo`
-4. Copy CODECOV_TOKEN and create a secret called CODECOV_TOKEN
-
-#### 📦 Create NPM Token
-
-if you want to generate packages create a secret called IS_PACKAGE = true AND create new NPM_TOKEN in
-
-- <https://docs.npmjs.com/creating-and-viewing-access-tokens>
-
-#### 🔐 Create project Environment
-
-- On GitHub.com, navigate to the main page of the repository.
-- Under your repository name, click `⚙️ Settings`.
-![Github Setting images example](https://docs.github.com/assets/cb-27528/images/help/repository/repo-actions-settings.png)
-- In the "Security" section of the sidebar, select `✳️ Secrets`, then click Actions.
-- Click New repository secret.
-- Type a name with: **GH_TOKEN**
-- Enter with your access secret token `ghp_Dsfde....`
-- Click Add secret.
-- If you are going to publish package:
-  - secrets:
-    - create **NPM_TOKEN** = `npm_szxw......`
-    - create **CODECOV_TOKEN** = `00000000-0000-0000-0000-000000000000`
-  - variables:
-    - create **IS_PACKAGE** = `true`
-
-### 💻 Prepare To Develop
-
-Copy `.env.example` to `.env` and add the values according to your needs.
-
-### 📍 Start Project
-
-First install dependencies with the following command
+Click **Use this template**, clone, then:
 
 ```bash
+cp .env.example .env
 bun install
-```
-
-## 📨 Build and Run
-
-To build the project, you can use the following command
-
-> if you change files, you need to run `bun run build` and `bun run start` again
-
-```bash
-bun run build && bun run start
-# or
+docker compose up -d postgres
+bun run db:migrate
+bun run db:seed
 bun run dev
 ```
 
-## 🧪 Test Code
+Seeded login (change in `.env`): `dev@example.com` / `dev-password-123`.
 
-To Test execute this command
+Full stack in Docker:
 
 ```bash
-bun run test
-# or
-bun run test:watch
+cp .env.example .env
+docker compose up --build
+```
+
+Then `docker compose exec api bun run db:migrate` and `docker compose exec api bun run db:seed`.
+
+## 📍 HTTP surfaces
+
+| Route | Protocol | Consumer |
+| --- | --- | --- |
+| `/rpc/*` | oRPC native | typed `@orpc/client` (`export "./router"`) |
+| `/api/*` | REST / OpenAPI | external HTTP clients |
+| `/api/openapi` | JSON spec | tooling |
+
+Success responses are the procedure payload, unwrapped. Errors on `/api` use the `@odg/json-log` exception shape. Correlation is the `x-request-id` header.
+
+Where a cross-cutting concern goes:
+
+| Concern | Where |
+| --- | --- |
+| rate limit, IP allowlist, maintenance mode, tracing | `middlewares` on the server options |
+| authorization, tenancy, RBAC | oRPC middleware (`base.use(...)`) — it sees the typed context |
+| a new protocol on its own prefix | an `HttpHandlerInterface` in `handlers` |
+
+## 🔐 Auth
+
+The template has none, on purpose. It shipped with better-auth once; removing it cost 57 files in
+the first real project built on this template, and neither of the two projects that wanted the
+template wanted that SDK. Pick yours and plug it into one of the two sockets that are already here:
+
+| Your auth | Where it goes |
+| --- | --- |
+| An SDK that speaks `Request`/`Response` under its own prefix (better-auth, Clerk, …) | a class implementing `MiddlewareInterface`, bound in `Container.ts`, and **one line** in the `HttpServer.create()` middleware array — placed before the `/api` transport, which would otherwise swallow the prefix |
+| A bearer token verified per procedure | a Singleton `AuthService` plus an oRPC middleware (`base.use(...)`), which sees the typed context |
+
+Either way the verified caller becomes a binding on the request's `RequestContainer`, not a
+parameter threaded through every method. `WEB_URL` stays required — it is the CORS origin.
+
+Conventions for agents: see `AGENTS.md`.
+
+## 🧪 Test
+
+```bash
+bun run test              # unit
+bun run test:integration  # needs Postgres on DB_* (see .env.example)
+bun run tsc:check
+bun run lint
 ```

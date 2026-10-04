@@ -1,166 +1,231 @@
 import { Exception } from "@odg/exception";
 import {
-    assert,
+    afterEach,
     beforeEach,
     describe,
     expect,
+    type Mock,
     test,
     vi,
 } from "vitest";
 
+import { Container } from "#app/Container.js";
 import { ContainerName } from "#enums";
+import type { ProcessKernel } from "#kernel";
 
-import { container } from "../../setup/container.js";
+/**
+ * The handlers fire their work with `void`, so the test cannot await it. Everything behind
+ * them is promise-only (`detach` has no timers), and `setImmediate` runs after the microtask
+ * queue drains — `vi.waitFor` would do the same, but `bun test` does not implement it.
+ */
+async function flush(): Promise<void> {
+    await new Promise<void>((resolve) => {
+        setImmediate(resolve);
+    });
+}
 
-describe("Test process kernel", async () => {
+describe("ProcessKernel", () => {
     let capturedUncaughtException: ((...parameters: unknown[]) => void) | undefined;
-    let capturedMessageListener: ((...parameters: unknown[]) => void) | undefined;
-    const messageToEnd = "Waiting for the crawler to kill the process";
+    let capturedUnhandledRejection: ((...parameters: unknown[]) => void) | undefined;
+    let capturedTerminate: ((...parameters: unknown[]) => void) | undefined;
+    let container: Container;
+    let processKernel: ProcessKernel;
+    let exit: Mock<typeof process.exit>;
 
     function mockProcessOn(event: string | symbol, listener: (...parameters: unknown[]) => void): typeof process {
-        if (event === "uncaughtException") {
-            capturedUncaughtException = listener;
-        } else if (event === "message") {
-            capturedMessageListener = listener;
+        switch (event) {
+            case "uncaughtException": {
+                capturedUncaughtException = listener;
+
+                break;
+            }
+
+            case "unhandledRejection": {
+                capturedUnhandledRejection = listener;
+
+                break;
+            }
+
+            case "SIGINT": {
+                capturedTerminate = listener;
+
+                break;
+            }
+
+            default: {
+                break;
+            }
         }
 
         return process;
     }
 
-    function captureProcessHandlers(): void {
-        vi.spyOn(process, "on").mockImplementation(mockProcessOn as typeof process.on);
-    }
-
-    beforeEach(() => {
+    /*
+     * One Container per case: `terminate` latches on `isTerminating`, so a shared instance would
+     * make every test after the first shutdown silently take the early return. `process.on` is
+     * mocked before `setUp` because `setUp` registers the handlers itself, through `Kernel.init`.
+     */
+    beforeEach(async () => {
         vi.restoreAllMocks();
+
         capturedUncaughtException = undefined;
-        capturedMessageListener = undefined;
+        capturedUnhandledRejection = undefined;
+        capturedTerminate = undefined;
+
+        vi.spyOn(process, "on").mockImplementation(mockProcessOn as typeof process.on);
+        exit = vi.spyOn(process, "exit").mockReturnValue(undefined as never);
+
+        container = new Container();
+        await container.setUp();
+
+        processKernel = container.get(ContainerName.ProcessKernel);
     });
 
     afterEach(() => {
         vi.restoreAllMocks();
     });
 
-    test("ProcessKernel register method", async () => {
-        const processKernel = container.get(ContainerName.ProcessKernel);
-
-        captureProcessHandlers();
-
-        await processKernel.register();
-
+    test("registers uncaught failures and shutdown signals", () => {
         expect(capturedUncaughtException).toBeDefined();
-        expect(capturedMessageListener).toBeDefined();
+        expect(capturedUnhandledRejection).toBeDefined();
+        expect(capturedTerminate).toBeDefined();
     });
 
-    test("ProcessKernel register callbacks execution", async () => {
-        const processKernel = container.get(ContainerName.ProcessKernel);
-
-        captureProcessHandlers();
-
-        await processKernel.register();
-
-        const logger = container.get(ContainerName.Logger);
-        const emergencyMock = vi.spyOn(logger, "emergency").mockResolvedValue();
+    test("logs an uncaught exception through the logger", async () => {
+        const emergency = vi.spyOn(container.get(ContainerName.Logger), "emergency").mockResolvedValue();
 
         capturedUncaughtException?.(new Exception("Test error"));
+        await flush();
 
-        expect(emergencyMock).toHaveBeenCalledWith(expect.any(Exception));
+        expect(emergency).toHaveBeenCalledWith(expect.any(Exception));
     });
 
-    test("ProcessKernel register callbacks with logger rejection", async () => {
-        const processKernel = container.get(ContainerName.ProcessKernel);
+    /**
+     * Logging is all an uncaught exception triggers: the process keeps serving, and draining is
+     * left to the termination signals.
+     */
+    test("keeps the process up after an uncaught exception", async () => {
+        const shutdown = vi.spyOn(container.get(ContainerName.Kernel), "shutdown").mockResolvedValue();
 
-        captureProcessHandlers();
+        vi.spyOn(container.get(ContainerName.Logger), "emergency").mockResolvedValue();
 
-        await processKernel.register();
+        capturedUncaughtException?.(new Exception("Boom"));
+        await flush();
 
-        const logger = container.get(ContainerName.Logger);
-        const emergencyMock = vi.spyOn(logger, "emergency").mockRejectedValue(new Exception("Logger error"));
+        expect(shutdown).not.toHaveBeenCalled();
+        expect(exit).not.toHaveBeenCalled();
+    });
+
+    /**
+     * The logger is the one collaborator these handlers cannot assume is working: a log that
+     * rejects falls through `detach` to `console.error` instead of escaping the handler.
+     */
+    test("falls back to console.error when logging the uncaught exception fails", async () => {
+        const consoleError = vi.spyOn(console, "error").mockImplementation((): void => {
+            // The last-resort fallback writes here; silence it so the suite output stays readable.
+        });
+
+        vi.spyOn(container.get(ContainerName.Logger), "emergency")
+            .mockRejectedValue(new Exception("Logger error"));
+        vi.spyOn(container.get(ContainerName.Logger), "error")
+            .mockRejectedValue(new Exception("Logger error"));
 
         expect(() => {
-            capturedUncaughtException?.(new Exception("Test error"));
+            capturedUncaughtException?.(new Exception("Boom"));
         }).not.toThrow();
+        await flush();
 
-        expect(emergencyMock).toHaveBeenCalledWith(expect.any(Error));
+        expect(consoleError).toHaveBeenCalledTimes(1);
     });
 
-    test("ProcessKernel message shutdown listener", async () => {
-        const processKernel = container.get(ContainerName.ProcessKernel);
+    /**
+     * A rejected promise nobody awaited is almost always a side task — a log line that did not
+     * ship. Reporting it is right; dropping live traffic over it is not.
+     */
+    test("reports an unhandled rejection without stopping the process", async () => {
+        const error = vi.spyOn(container.get(ContainerName.Logger), "error").mockResolvedValue();
+        const shutdown = vi.spyOn(container.get(ContainerName.Kernel), "shutdown").mockResolvedValue();
 
-        captureProcessHandlers();
+        capturedUnhandledRejection?.(new Exception("Log transport is down"));
+        await flush();
 
-        await processKernel.register();
-
-        const logger = container.get(ContainerName.Logger);
-        const debugMock = vi.spyOn(logger, "debug").mockResolvedValue();
-
-        capturedMessageListener?.("shutdown");
-
-        expect(debugMock).toHaveBeenCalledWith(messageToEnd);
+        expect(error).toHaveBeenCalledWith(expect.any(Exception));
+        expect(shutdown).not.toHaveBeenCalled();
+        expect(exit).not.toHaveBeenCalled();
     });
 
-    test("ProcessKernel message listener with logger rejection", async () => {
-        const processKernel = container.get(ContainerName.ProcessKernel);
-
-        captureProcessHandlers();
-
-        await processKernel.register();
-
-        const logger = container.get(ContainerName.Logger);
-        const debugMock = vi.spyOn(logger, "debug").mockRejectedValue(new Exception("Logger error"));
+    test("tolerates an uncaught exception when the logger is not bound", async () => {
+        const getOptional = vi.spyOn(processKernel.container, "getOptional").mockReturnValue(undefined);
 
         expect(() => {
-            capturedMessageListener?.("shutdown");
+            capturedUncaughtException?.(new Exception("Uncaught exception without logger"));
         }).not.toThrow();
+        await flush();
 
-        expect(debugMock).toHaveBeenCalledWith(messageToEnd);
+        expect(getOptional).toHaveBeenCalledWith(ContainerName.Logger);
+        expect(exit).not.toHaveBeenCalled();
     });
 
-    test("KernelProcess called uncaughtException", async () => {
-        const logger = container.get(ContainerName.Logger);
-        const processKernel = container.get(ContainerName.ProcessKernel);
-
-        assert(logger);
-
-        const mock = vi.spyOn(logger, "emergency");
+    test("tolerates an unhandled rejection when the logger is not bound", async () => {
+        vi.spyOn(processKernel.container, "getOptional").mockReturnValue(undefined);
 
         expect(() => {
-            processKernel["uncaughtException"](new Exception("Uncaught exception"));
+            capturedUnhandledRejection?.(new Exception("Rejection without logger"));
         }).not.toThrow();
-        expect(mock).toHaveBeenCalled();
+        await flush();
+
+        expect(exit).not.toHaveBeenCalled();
     });
 
-    test("KernelProcess called other message", async () => {
-        const logger = container.get(ContainerName.Logger);
-        const processKernel = container.get(ContainerName.ProcessKernel);
+    test("exits non-zero when shutdown fails and the logger is not bound", async () => {
+        vi.spyOn(container.get(ContainerName.Kernel), "shutdown").mockRejectedValue(new Exception("Shutdown failed"));
+        vi.spyOn(processKernel.container, "getOptional").mockReturnValue(undefined);
 
-        const mock = vi.spyOn(logger, "debug");
+        capturedTerminate?.();
+        await flush();
 
-        expect(() => {
-            processKernel["messageShutdownListen"]("other");
-        }).not.toThrow();
-        expect(mock).not.toHaveBeenCalled();
+        expect(exit).toHaveBeenCalledWith(1);
     });
 
-    test("KernelProcess called uncaughtException without logger bound", async () => {
-        const processKernel = container.get(ContainerName.ProcessKernel);
+    test("runs shutdown once on repeated signals", async () => {
+        const shutdown = vi.spyOn(container.get(ContainerName.Kernel), "shutdown").mockResolvedValue();
 
-        const mock = vi.spyOn(processKernel.container, "getOptional").mockReturnValue(undefined);
+        capturedTerminate?.();
+        capturedTerminate?.();
 
-        expect(() => {
-            processKernel["uncaughtException"](new Exception("Uncaught exception without logger"));
-        }).not.toThrow();
-        expect(mock).toHaveBeenCalledWith(ContainerName.Logger);
+        await flush();
+
+        expect(shutdown).toHaveBeenCalledTimes(1);
+        expect(exit).toHaveBeenCalledWith(0);
     });
 
-    test("KernelProcess message shutdown without logger bound", async () => {
-        const processKernel = container.get(ContainerName.ProcessKernel);
+    /**
+     * A signal handler receives the signal name as its first argument. Registering `terminate`
+     * with `bind` would put `"SIGINT"` where the exit code goes.
+     */
+    test("ignores the signal name when choosing the exit code", async () => {
+        vi.spyOn(container.get(ContainerName.Kernel), "shutdown").mockResolvedValue();
 
-        const mock = vi.spyOn(processKernel.container, "getOptional").mockReturnValue(undefined);
+        capturedTerminate?.("SIGINT");
 
-        expect(() => {
-            processKernel["messageShutdownListen"]("shutdown");
-        }).not.toThrow();
-        expect(mock).toHaveBeenCalledWith(ContainerName.Logger);
+        await flush();
+
+        expect(exit).toHaveBeenCalledWith(0);
+    });
+
+    /**
+     * The exit code is what an orchestrator reads to tell a clean drain from a failed one, so a
+     * shutdown that threw must never report success.
+     */
+    test("exits non-zero when shutdown fails", async () => {
+        vi.spyOn(container.get(ContainerName.Logger), "emergency").mockResolvedValue();
+        vi.spyOn(container.get(ContainerName.Kernel), "shutdown")
+            .mockRejectedValue(new Exception("Pool did not drain"));
+
+        capturedTerminate?.();
+
+        await flush();
+
+        expect(exit).toHaveBeenCalledWith(1);
     });
 });

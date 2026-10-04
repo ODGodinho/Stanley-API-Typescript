@@ -1,25 +1,20 @@
 import { randomUUID } from "node:crypto";
 
 import type { ContainerInterface } from "#types";
-import { ODGDecorators } from "@odg/chemical-x";
-import type { Logger, LoggerInterface } from "@odg/log";
+import { detach, ODGDecorators } from "@odg/chemical-x";
+import type { Logger } from "@odg/log";
 
 import type { Container } from "#app/Container.js";
 import { $inject } from "#app/ContainerInject.js";
 import { ContainerName } from "#enums";
-import type { ProcessKernel } from "#kernel";
 
-/**
- * Kernel command class
- *
- * @class Kernel
- */
+import type { ProcessKernel } from "./ProcessKernel.js";
+
 @ODGDecorators.injectable(ContainerName.Kernel, "Singleton")
 export class Kernel {
 
     public constructor(
         @$inject(ContainerName.Config) public readonly config: ContainerInterface[ContainerName.Config],
-        @$inject(ContainerName.ConsoleLogger) public readonly consoleLogger: LoggerInterface,
         @$inject(ContainerName.Logger) public readonly logger: Logger,
         @$inject(ContainerName.Container) public readonly container: Container,
         @$inject(ContainerName.ProcessKernel) public readonly processKernel: ProcessKernel,
@@ -27,28 +22,7 @@ export class Kernel {
     }
 
     /**
-     * Boot all containers, and prepare robot to execution
-     *
-     * @returns {Promise<void>}
-     */
-    public async boot(): Promise<void> {
-        await this.bootLogs();
-        await Promise.all([
-            this.logger.info("Kernel Starting"),
-            this.container.get(ContainerName.EventServiceProvider).boot(),
-        ]);
-        process.send?.("ready");
-    }
-
-    public async shutdown(): Promise<void> {
-        await Promise.all([
-            this.logger.info("Kernel Shutting down"),
-            this.container.get(ContainerName.EventServiceProvider).shutdown(),
-        ]);
-    }
-
-    /**
-     * Init before all binders registers, just the essentials before starting all containers.
+     * Init before all bindings register — just the essentials the rest of the boot needs.
      *
      * @returns {Promise<void>}
      */
@@ -59,12 +33,50 @@ export class Kernel {
         ]);
     }
 
-    private async bootLogs(): Promise<void> {
-        const jsonLogger = this.container.get(ContainerName.JSONLoggerPlugin);
+    /**
+     * Boots the app: log pipeline first (so anything that fails later is logged
+     * properly), then the ENTRY adapters that wake the process up.
+     *
+     * @returns {Promise<void>}
+     */
+    public async boot(): Promise<void> {
+        this.bootLogs();
+        this.registerEvents();
 
-        this.logger.pushHandler(this.consoleLogger);
-        this.logger.pushProcessor(jsonLogger);
-        jsonLogger.setIdentifier(randomUUID());
+        await this.logger.info("Kernel starting");
+        await this.container.get(ContainerName.HttpServer).listen();
+
+        process.send?.("ready");
+    }
+
+    /**
+     * Shuts the app down in reverse boot order. Invoked by `ProcessKernel` on
+     * SIGINT/SIGTERM — never called directly by the entrypoint.
+     *
+     * @returns {Promise<void>}
+     */
+    public async shutdown(): Promise<void> {
+        await this.container.getOptional(ContainerName.HttpServer)?.close();
+        await this.container.getOptional(ContainerName.DatabasePool)?.end();
+        await this.logger.info("Kernel shutdown");
+    }
+
+    /**
+     * Listeners on the infra `bindApp` created. Idle pool clients emit "error" when the server
+     * drops them; unhandled, that kills the process.
+     *
+     * @returns {void}
+     */
+    private registerEvents(): void {
+        this.container.get(ContainerName.DatabasePool).on("error", (error) => {
+            void detach(this.logger.error(error), this.logger);
+        });
+    }
+
+    private bootLogs(): void {
+        this.logger.pushHandler(this.container.get(ContainerName.ConsoleLogger));
+        this.logger.pushProcessor(this.container.get(ContainerName.JSONLoggerPlugin));
+        this.container.get(ContainerName.JSONLoggerPlugin).setIdentifier(randomUUID());
     }
 
 }
