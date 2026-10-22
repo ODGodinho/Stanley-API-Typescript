@@ -6,7 +6,7 @@
         />
     </a>
     <br />
-    Stanley API — Template ODG para APIs TypeScript
+    Stanley API — ODG template for TypeScript APIs
     <br />
 </h1>
 
@@ -24,46 +24,41 @@
 # Table of Contents
 
 - [🎇 What you get](#-what-you-get)
-- [📁 Dependencies](#-dependencies)
+- [📁 Requirements](#-requirements)
 - [⏩ Get Started](#-get-started)
+- [🧭 ODG skill](#-odg-skill)
+- [🧱 Your first endpoint](#-your-first-endpoint)
 - [📍 HTTP surfaces](#-http-surfaces)
 - [🔐 Auth](#-auth)
-- [🧪 Test](#-test)
+- [🧪 Scripts](#-scripts)
 
 ---
 
 ## 🎇 What you get
 
-ODG architecture (three rings: ENTRY → APP → CORE) already wired as a **process that stays up**:
+A ready-to-run HTTP API on the ODG architecture (Kernel / Container / Services), with only
+infrastructure inside — no product business rules:
 
-- The whole HTTP pipeline is [`@odg/http`](https://github.com/ODGodinho/ODGMono/tree/main/packages/http): correlation, error contract, CORS, access log, routing. This repo declares the *composition* — one options object in `src/app/Container.ts` — not the plumbing
-- Dual contract: `/rpc` (oRPC native) and `/api` (REST/OpenAPI)
-- Drizzle + Postgres (schema in `src/database/schema`, empty on a fresh copy)
-- `GET /api/health` (readiness: database probe with a 1 s timeout, 503 when degraded) and `GET /api/health/live` (liveness, no I/O)
-- Graceful shutdown: `stop()` bounded by `HTTP_SHUTDOWN_TIMEOUT` (aborted and logged if it fails or times out), then the pool ends
-- Pool limits from `DB_MAX_CONNECTIONS`, `DB_CONNECT_TIMEOUT`, `DB_STATEMENT_TIMEOUT`
-- **No auth.** Authentication is a product decision; the template ships the socket, not the SDK — see [Auth](#-auth)
+- **HTTP pipeline from [`@odg/http`](https://github.com/ODGodinho/ODGMono/tree/main/packages/http)**:
+  request id correlation, error contract, CORS, access log and routing. This repo only composes it
+  in `src/Http/HttpServer.ts`.
+- **Two contracts from one router**: `/rpc` (oRPC native, typed client) and `/api` (REST + OpenAPI).
+- **Drizzle + Postgres**, schema in `src/database/schema` (empty on a fresh copy), migrations and seeders.
+- **Health probes**: `GET /api/health` (readiness, checks the database) and `GET /api/health/live` (liveness).
+- **Graceful shutdown** bounded by `HTTP_SHUTDOWN_TIMEOUT`, then the database pool closes.
+- **Per-request container**: each request gets its own child container for request-scoped data.
+- **No auth** on purpose — see [Auth](#-auth).
 
-`src/Http/` is four files: the procedures, and the context they receive. A procedure can reach
-**Services only** — `Database` and `Config` are not in the context, and the compiler is what
-enforces it.
-
-Adding an endpoint is three files: a validator (schema + its inferred type), a Service (+ enum,
-`ContainerInterface`, barrel), and a route. Nothing in `Container.ts`.
-
-There is **no product business rule** in this repo. Seed identity, `APP_NAME` and CORS origin come from `.env`.
-
-## 📁 Dependencies
+## 📁 Requirements
 
 - [Bun](https://bun.com) 1.4.2 or later
-- Docker (optional, for Postgres 19beta2 + the API)
-- [ODG TsConfig](https://github.com/ODGodinho/tsconfig)
+- Docker (optional — Postgres and the API via `docker compose`)
 
 ## ⏩ Get Started
 
-### Use this template
-
-Click **Use this template**, clone, then:
+1. Click **Use this template** on GitHub and clone your new repository.
+2. Set your app name in `.env` (`APP_NAME`) and in `package.json` (`name`).
+3. Install and run:
 
 ```bash
 cp .env.example .env
@@ -74,56 +69,98 @@ bun run db:seed
 bun run dev
 ```
 
-Seeded login (change in `.env`): `dev@example.com` / `dev-password-123`.
+Check it is alive:
 
-Full stack in Docker:
+```bash
+curl http://localhost:3333/api/health
+```
+
+> Use the `HTTP_PORT` from your `.env` if you changed it.
+
+Prefer running everything in Docker?
 
 ```bash
 cp .env.example .env
 docker compose up --build
+docker compose exec api bun run db:migrate
+docker compose exec api bun run db:seed
 ```
 
-Then `docker compose exec api bun run db:migrate` and `docker compose exec api bun run db:seed`.
+Seeded dev login (change it in `.env`): `dev@example.com` / `dev-password-123`.
+
+## 🧭 ODG skill
+
+The ODG skill teaches your coding assistant the conventions this template follows (rings,
+Container wiring, routes, configs, tests), so it scaffolds and reviews code the ODG way. Install it
+once in your machine:
+
+```bash
+bun x skills add ODGodinho/ODGMono --skill odg
+```
+
+Project-specific rules live in `AGENTS.md`; the skill covers everything shared across ODG projects.
+
+## 🧱 Your first endpoint
+
+Use the ODG CLI — it creates the files, wires the Container and adds the test:
+
+```bash
+bun odg make:route invoice --service
+```
+
+That generates the route, its validator and interface, an `InvoiceService` and the barrel lines.
+Routes only call Services; business logic goes in the Service.
+
+Other generators:
+
+```bash
+bun odg make:service Billing         # a Service (+ --request if it needs request data)
+bun odg make:middleware RateLimit    # an HTTP middleware (add it to HttpServer.create() yourself)
+bun odg make:config ReportTimeout    # a new config key
+```
 
 ## 📍 HTTP surfaces
 
 | Route | Protocol | Consumer |
 | --- | --- | --- |
-| `/rpc/*` | oRPC native | typed `@orpc/client` (`export "./router"`) |
-| `/api/*` | REST / OpenAPI | external HTTP clients |
-| `/api/openapi` | JSON spec | tooling |
+| `/rpc/*` | oRPC native | typed `@orpc/client` |
+| `/api/*` | REST / OpenAPI | any HTTP client |
+| `/api/openapi` | JSON spec | tooling (Swagger, codegen) |
+| `/api/health` | readiness (503 when degraded) | orchestrator probes |
+| `/api/health/live` | liveness | orchestrator probes |
 
-Success responses are the procedure payload, unwrapped. Errors on `/api` use the `@odg/json-log` exception shape. Correlation is the `x-request-id` header.
+- Success responses are the payload itself, without a wrapper.
+- Errors on `/api` use the `@odg/json-log` exception shape; `APP_ENV=production` hides stack traces.
+- Every response carries an `x-request-id` header.
 
-Where a cross-cutting concern goes:
+Typed client in another project:
 
-| Concern | Where |
-| --- | --- |
-| rate limit, IP allowlist, maintenance mode, tracing | `middlewares` on the server options |
-| authorization, tenancy, RBAC | oRPC middleware (`base.use(...)`) — it sees the typed context |
-| a new protocol on its own prefix | an `HttpHandlerInterface` in `handlers` |
+```typescript
+import type * as AppRouter from "stanley-api-typescript/router";
+```
 
 ## 🔐 Auth
 
-The template has none, on purpose. It shipped with better-auth once; removing it cost 57 files in
-the first real project built on this template, and neither of the two projects that wanted the
-template wanted that SDK. Pick yours and plug it into one of the two sockets that are already here:
+The template ships without authentication — it is a product decision. Plug yours in one of two ways:
 
 | Your auth | Where it goes |
 | --- | --- |
-| An SDK that speaks `Request`/`Response` under its own prefix (better-auth, Clerk, …) | a class implementing `MiddlewareInterface`, bound in `Container.ts`, and **one line** in the `HttpServer.create()` middleware array — placed before the `/api` transport, which would otherwise swallow the prefix |
-| A bearer token verified per procedure | a Singleton `AuthService` plus an oRPC middleware (`base.use(...)`), which sees the typed context |
+| An SDK that handles its own routes (better-auth, Clerk, …) | a middleware class, added to the `HttpServer.create()` array **before** the `/api` transport |
+| A bearer token / JWT checked per procedure | an `AuthService` + an oRPC middleware (`base.use(...)`) |
 
-Either way the verified caller becomes a binding on the request's `RequestContainer`, not a
-parameter threaded through every method. `WEB_URL` stays required — it is the CORS origin.
+`CORS_ORIGINS` is optional — a JSON array of browser origins, or `["*"]`. Omit it and CORS is not mounted.
 
-Conventions for agents: see `AGENTS.md`.
-
-## 🧪 Test
+## 🧪 Scripts
 
 ```bash
-bun run test              # unit
-bun run test:integration  # needs Postgres on DB_* (see .env.example)
-bun run tsc:check
-bun run lint
+bun run dev               # API with watch
+bun run build             # compile to dist/
+bun run start             # run dist/
+bun run test              # unit tests + coverage
+bun run test:integration  # integration tests (needs Postgres)
+bun run tsc:check         # type check
+bun run lint              # ESLint ODG
+bun run db:generate       # new migration from the schema
+bun run db:migrate        # apply migrations
+bun run db:seed           # seed (db:seed:down to revert)
 ```
